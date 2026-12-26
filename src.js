@@ -3,10 +3,11 @@ import "./style.css";
 const STORE = "project-reclaim-v4";
 const defaults = {
   tasks: [], goals: [], routines: [], transactions: [], moods: [], weights: [],
-  memories: [], chat: [], notes: "", profile: { name: "" }, settings: { voice: true },
+  memories: [], chat: [], notes: "", profile: { name: "" }, settings: { voice: true, voiceURI: "", rate: 0.92, pitch: 0.90 },
   focus: { sessions: 0 }
 };
 let data = load();
+data.settings = { ...defaults.settings, ...(data.settings || {}) };
 let current = "home";
 let listening = false;
 let activeRecognition = null;
@@ -87,7 +88,7 @@ function pageContent() {
     return `<div class="stat-grid"><div class="stat-card"><small>RECORDED INCOME</small><strong>${money(income)}</strong></div><div class="stat-card"><small>RECORDED SPENDING</small><strong>${money(spend)}</strong></div><div class="stat-card"><small>DIFFERENCE</small><strong>${money(income-spend)}</strong></div></div><div class="panel"><h3>Add a transaction</h3><form id="money-form" class="inline-form"><input class="field" name="title" required placeholder="Description" /><input class="field" name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount (£)" /><select class="field" name="type"><option value="expense">Expense</option><option value="income">Income</option></select><input class="field" name="date" type="date" value="${today()}" /><button class="primary">＋ Add</button></form><h3 class="subhead">Transactions</h3>${data.transactions.slice().reverse().map(t=>`<div class="task-row"><span><b>${esc(t.title)}</b><small>${dateLabel(t.date)} · ${t.type}</small></span><b class="${t.type==="income"?"positive":"negative"}">${t.type==="income"?"+":"−"}${money(t.amount)}</b><button class="icon-btn" data-delete-transaction="${t.id}">×</button></div>`).join("")||`<div class="empty">Your transactions will appear here.</div>`}</div>`;
   }
   if(current==="rewards") return `<div class="hero small-hero"><div><span class="pill">YOUR PROGRESS MATTERS</span><h2>Look how far you've come.</h2><p>There is no perfect streak. Every completed step counts.</p></div><div class="reward-crown">♛</div></div><div class="stat-grid"><div class="stat-card"><small>TASKS COMPLETED</small><strong>${completed()}</strong></div><div class="stat-card"><small>FOCUS SESSIONS</small><strong>${data.focus.sessions||0}</strong></div><div class="stat-card"><small>GOALS CREATED</small><strong>${data.goals.length}</strong></div></div><div class="panel"><h3>Little wins</h3>${completed()>=1?`<div class="achievement">🏅 First steps — you've completed a task.</div>`:`<div class="empty">Your first achievement is waiting. No rush.</div>`}${(data.focus.sessions||0)>=1?`<div class="achievement">✨ Focus starter — you've completed a focus session.</div>`:""}</div>`;
-  if(current==="settings") return `<div class="two-col"><div class="panel"><h3>Your profile</h3><form id="profile-form"><label class="field-label">What should Jimmy call you?</label><input class="field" name="name" value="${esc(data.profile.name)}" placeholder="Your preferred name" /><button class="primary">Save profile</button></form><h3 class="subhead">Jimmy's voice</h3><label class="check-line"><input type="checkbox" id="voice-setting" ${data.settings.voice?"checked":""}> Enable spoken replies where supported</label></div><div class="panel"><h3>Your data</h3><p class="muted">This starter build stores app data in this browser on this device. It is not cloud-synchronised or suitable for sensitive records on a shared device.</p><button class="secondary full" id="export-data">Export my data (JSON)</button><label class="secondary full import-label">Import backup<input id="import-data" type="file" accept="application/json" hidden></label><button class="danger full" id="delete-data">Delete all local app data</button><div class="tip"><b>Live AI setup</b><span>Add AI_API_KEY and AI_MODEL in Netlify environment variables. See README for details.</span></div></div></div>`;
+  if(current==="settings") return `<div class="two-col"><div class="panel"><h3>Your profile</h3><form id="profile-form"><label class="field-label">What should Jimmy call you?</label><input class="field" name="name" value="${esc(data.profile.name)}" placeholder="Your preferred name" /><button class="primary">Save profile</button></form><h3 class="subhead">Jimmy's voice</h3><label class="check-line"><input type="checkbox" id="voice-setting" ${data.settings.voice?"checked":""}> Enable spoken replies where supported</label><label class="field-label" for="voice-choice">Accent and voice</label><select class="field voice-control" id="voice-choice"><option value="">Loading available voices…</option></select><p class="muted">The voices listed come from your device and browser. Choose an English (United Kingdom) voice for a British accent. A male-sounding option depends on what's installed.</p><label class="field-label" for="voice-rate">Speaking speed: <strong id="rate-value">${Number(data.settings.rate).toFixed(2)}×</strong></label><input class="voice-slider" id="voice-rate" type="range" min="0.75" max="1.15" step="0.01" value="${Number(data.settings.rate)}"><label class="field-label" for="voice-pitch">Voice pitch: <strong id="pitch-value">${Number(data.settings.pitch).toFixed(2)}</strong></label><input class="voice-slider" id="voice-pitch" type="range" min="0.75" max="1.15" step="0.01" value="${Number(data.settings.pitch)}"><button class="secondary full" id="test-voice">▶ Test Jimmy's voice</button></div><div class="panel"><h3>Your data</h3><p class="muted">This starter build stores app data in this browser on this device. It is not cloud-synchronised or suitable for sensitive records on a shared device.</p><button class="secondary full" id="export-data">Export my data (JSON)</button><label class="secondary full import-label">Import backup<input id="import-data" type="file" accept="application/json" hidden></label><button class="danger full" id="delete-data">Delete all local app data</button><div class="tip"><b>Live AI setup</b><span>Add AI_API_KEY and AI_MODEL in Netlify environment variables. See README for details.</span></div></div></div>`;
   return `<div class="empty">This section is not available.</div>`;
 }
 
@@ -136,12 +137,14 @@ function speak(text) {
   speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(clean);
   u.lang="en-GB";
-  u.rate=0.94;
-  u.pitch=0.96;
+  u.rate=Math.min(1.15,Math.max(0.75,Number(data.settings.rate)||0.92));
+  u.pitch=Math.min(1.15,Math.max(0.75,Number(data.settings.pitch)||0.90));
   const chooseVoice=()=>{
     const voices=speechSynthesis.getVoices();
-    const british=voices.find(v=>/^en-GB/i.test(v.lang) && /male|daniel|george|ryan|oliver/i.test(v.name)) || voices.find(v=>/^en-GB/i.test(v.lang));
-    if(british) u.voice=british;
+    const selected=voices.find(v=>v.voiceURI===data.settings.voiceURI);
+    const british=voices.find(v=>/^en-GB/i.test(v.lang) && /male|daniel|george|ryan|oliver|alfie/i.test(v.name)) || voices.find(v=>/^en-GB/i.test(v.lang));
+    const chosen=selected || british;
+    if(chosen){u.voice=chosen;u.lang=chosen.lang;}
     setVoiceStatus("Jimmy is speaking…");
     u.onend=()=>setVoiceStatus("Jimmy's finished. Your turn.");
     u.onerror=()=>setVoiceStatus("I couldn't play the voice. Try the Listen button again.");
@@ -149,6 +152,24 @@ function speak(text) {
   };
   chooseVoice();
 }
+function populateVoiceChoices() {
+  const select=document.querySelector("#voice-choice");
+  if(!select || !("speechSynthesis" in window)) return;
+  const voices=speechSynthesis.getVoices();
+  if(!voices.length){select.innerHTML='<option value="">No device voices found</option>';return;}
+  const sorted=voices.slice().sort((a,b)=>{
+    const ag=/^en-GB/i.test(a.lang)?0:/^en/i.test(a.lang)?1:2;
+    const bg=/^en-GB/i.test(b.lang)?0:/^en/i.test(b.lang)?1:2;
+    return ag-bg || a.name.localeCompare(b.name);
+  });
+  select.innerHTML=sorted.map(v=>`<option value="${esc(v.voiceURI)}">${esc(v.name)} — ${esc(v.lang)}${v.default?" (device default)":""}</option>`).join("");
+  if(data.settings.voiceURI && sorted.some(v=>v.voiceURI===data.settings.voiceURI)) select.value=data.settings.voiceURI;
+  else {
+    const preferred=sorted.find(v=>/^en-GB/i.test(v.lang)&&/male|daniel|george|ryan|oliver|alfie/i.test(v.name)) || sorted.find(v=>/^en-GB/i.test(v.lang));
+    if(preferred){select.value=preferred.voiceURI;data.settings.voiceURI=preferred.voiceURI;save();}
+  }
+}
+
 function wirePage() {
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>{current=b.dataset.page;shell();}));
   document.querySelectorAll("[data-task]").forEach(el=>el.addEventListener("change",()=>{const t=data.tasks.find(x=>x.id===el.dataset.task);if(t)t.done=el.checked;save();shell();}));
@@ -181,6 +202,12 @@ function wirePage() {
   document.querySelector("#stop-voice-btn")?.addEventListener("click",stopSpeaking);
   document.querySelector("#profile-form")?.addEventListener("submit",e=>{e.preventDefault();data.profile.name=new FormData(e.target).get("name");save();shell();});
   document.querySelector("#voice-setting")?.addEventListener("change",e=>{data.settings.voice=e.target.checked;save();});
+  populateVoiceChoices();
+  if("speechSynthesis" in window) speechSynthesis.onvoiceschanged=populateVoiceChoices;
+  document.querySelector("#voice-choice")?.addEventListener("change",e=>{data.settings.voiceURI=e.target.value;save();});
+  document.querySelector("#voice-rate")?.addEventListener("input",e=>{data.settings.rate=Number(e.target.value);document.querySelector("#rate-value").textContent=data.settings.rate.toFixed(2)+"×";save();});
+  document.querySelector("#voice-pitch")?.addEventListener("input",e=>{data.settings.pitch=Number(e.target.value);document.querySelector("#pitch-value").textContent=data.settings.pitch.toFixed(2);save();});
+  document.querySelector("#test-voice")?.addEventListener("click",()=>speak("Hello. I'm Jimmy. Right then, let's get on with it."));
   document.querySelector("#export-data")?.addEventListener("click",()=>download("project-reclaim-backup.json",JSON.stringify(data,null,2),"application/json"));
   document.querySelector("#import-data")?.addEventListener("change",async e=>{try{const f=e.target.files[0];if(!f)return;const parsed=JSON.parse(await f.text());data={...structuredClone(defaults),...parsed};save();shell();alert("Backup imported.");}catch{alert("That file could not be imported.");}});
   document.querySelector("#delete-data")?.addEventListener("click",()=>{if(confirm("Permanently delete all Project Reclaim data stored in this browser? Export a backup first if needed.")){localStorage.removeItem(STORE);data=structuredClone(defaults);save();shell();}});
