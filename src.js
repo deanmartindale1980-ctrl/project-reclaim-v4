@@ -126,12 +126,35 @@ function stopSpeaking() {
   if("speechSynthesis" in window) speechSynthesis.cancel();
   setVoiceStatus("Voice playback stopped.");
 }
+function cleanForSpeech(value) {
+  let text=String(value ?? "");
+  // Convert common Markdown constructs into clean spoken prose without changing the on-screen reply.
+  text=text.replace(/```[\s\S]*?```/g, " code omitted ");
+  text=text.replace(/`([^`]+)`/g, "$1");
+  text=text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+  text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1");
+  text=text.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  text=text.replace(/^\s*>\s?/gm, "");
+  text=text.replace(/^\s*[-+]\s+/gm, "");
+  text=text.replace(/^\s*\d+[.)]\s+/gm, "");
+  text=text.replace(/\*\*([^*]+)\*\*/g, "$1");
+  text=text.replace(/__([^_]+)__/g, "$1");
+  text=text.replace(/\*([^*\n]+)\*/g, "$1");
+  text=text.replace(/_([^_\n]+)_/g, "$1");
+  text=text.replace(/~~([^~]+)~~/g, "$1");
+  text=text.replace(/\|/g, ", ");
+  text=text.replace(/\s+([,.;:!?])/g, "$1");
+  text=text.replace(/([,.;:!?])(?=\S)/g, "$1 ");
+  text=text.replace(/[ \t]{2,}/g, " ");
+  text=text.replace(/\n{3,}/g, "\n\n");
+  return text.trim();
+}
 function speak(text) {
   if(!data.settings.voice || !("speechSynthesis" in window)) {
     setVoiceStatus("Spoken replies are unavailable or switched off in Settings.");
     return;
   }
-  const clean=String(text||"").trim();
+  const clean=cleanForSpeech(text);
   if(!clean) return;
   lastSpokenText=clean;
   speechSynthesis.cancel();
