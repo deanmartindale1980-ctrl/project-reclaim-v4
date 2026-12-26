@@ -6,7 +6,7 @@ A fresh, mobile-responsive personal life-management app with Jimmy as its compan
 
 - Home dashboard and My Day
 - Jimmy chat interface with server-side AI endpoint
-- Browser speech recognition and speech synthesis where supported
+- Voice conversation controls: speak to Jimmy using the microphone, hear replies automatically, replay the latest reply, and stop playback (browser/device support required)
 - Tasks with due dates and priorities
 - Routines
 - Focus timer and brain dump
@@ -25,7 +25,7 @@ This is a working first implementation, not a fully production-secured personal-
 - App records currently persist in the browser's local storage on this device. They do not sync between devices and are not protected by account authentication.
 - Do not enter highly sensitive medical, financial, or identifying information on a shared device.
 - Jimmy's live AI is routed through the existing Project Reclaim Cloudflare Worker; no AI_API_KEY or Netlify secret is required by this version.
-- Browser speech recognition support varies by browser/device. Spoken replies use the device's available English voice; a male British voice cannot be guaranteed.
+- Voice input uses the browser speech-recognition service and may require microphone permission and an internet connection. Spoken replies use the device's available English voice; a male British voice cannot be guaranteed. Use the speaker button to replay Jimmy and the square button to stop him.
 - The current AI endpoint is OpenAI-compatible Chat Completions format. Set the correct base URL and model for your chosen provider.
 - Jimmy can converse, but does not silently write to app records. Use the app controls to create or change records.
 

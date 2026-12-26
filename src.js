@@ -9,6 +9,8 @@ const defaults = {
 let data = load();
 let current = "home";
 let listening = false;
+let activeRecognition = null;
+let lastSpokenText = "";
 let timer = null;
 let secondsLeft = 25 * 60;
 
@@ -71,7 +73,7 @@ function pageContent() {
   if(current==="jimmy") return `
     <div class="chat-layout"><div class="chat-main panel"><div class="chat-head"><div class="mini-jimmy large">J</div><div><b>Jimmy</b><small><span class="online"></span> Your companion</small></div><button class="text-btn right" id="clear-chat">Clear chat</button></div>
     <div id="messages" class="messages">${data.chat.length?data.chat.map(messageHTML).join(""):`<div class="welcome-chat"><div class="mini-jimmy jumbo">J</div><h2>Hi${name}!</h2><p>I'm Jimmy. What's on your mind? We can figure it out together.</p><div class="suggestions"><button class="suggestion" data-prompt="Help me plan my day">Help me plan my day</button><button class="suggestion" data-prompt="I'm feeling overwhelmed">I'm feeling overwhelmed</button><button class="suggestion" data-prompt="Help me get started on something">Help me get started</button></div></div>`}</div>
-    <div class="chat-compose"><textarea id="chat-input" rows="1" placeholder="Message Jimmy…"></textarea><button class="mic" id="mic-btn" title="Speak to Jimmy">🎙</button><button class="send" id="send-btn">↑</button></div><div class="chat-foot">Your messages are stored in this browser. Live AI requires an API key in Netlify.</div></div>
+    <div class="chat-compose"><textarea id="chat-input" rows="1" placeholder="Message Jimmy…"></textarea><button class="mic" id="mic-btn" title="Talk to Jimmy" aria-label="Talk to Jimmy">🎙</button><button class="voice-action" id="replay-btn" title="Hear Jimmy again" aria-label="Hear Jimmy again">🔊</button><button class="voice-action" id="stop-voice-btn" title="Stop Jimmy speaking" aria-label="Stop speaking">■</button><button class="send" id="send-btn" aria-label="Send message">↑</button></div><div class="chat-foot"><span id="voice-status" aria-live="polite">Tap the microphone to talk. Jimmy can speak his replies.</span><span>Your chat is saved on this device.</span></div></div>
     <aside class="panel jimmy-side"><div class="jimmy-stage compact"><div class="jimmy"><div class="crown">♛</div><div class="antenna"></div><div class="robot-head"><div class="eye"></div><div class="eye"></div><div class="smile"></div></div><div class="robot-body"><div class="chest">J</div></div><div class="robot-foot"></div></div></div><h3>Here for the big stuff and the little stuff.</h3><p>Talk things through, untangle a busy mind or work out your next step.</p><div class="tip"><b>Jimmy's approach</b><span>Kind, practical and one step at a time.</span></div></aside></div>`;
   if(current==="day") return `<div class="section-heading"><div><span class="eyebrow">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</span><h2>Let's keep today realistic.</h2></div><button class="primary" data-page="jimmy">Plan with Jimmy →</button></div><div class="panel"><h3>Today's tasks</h3>${data.tasks.filter(t=>!t.done && (!t.due||t.due<=today())).map(taskRow).join("")||`<div class="empty">You're clear for today. You can add something if you need to.</div>`}</div><div class="panel"><h3>Quick reflection</h3><textarea id="daily-notes" class="field" rows="4" placeholder="What's on your mind today?">${esc(data.notes)}</textarea><button class="primary" id="save-notes">Save reflection</button></div>`;
   if(current==="tasks") return `<div class="section-heading"><div><span class="eyebrow">MAKE IT MANAGEABLE</span><h2>Your task list</h2></div></div><div class="panel"><form id="task-form" class="inline-form"><input class="field" name="title" required placeholder="What needs doing?" /><input class="field" name="due" type="date" /><select class="field" name="priority"><option value="normal">Normal priority</option><option value="high">High priority</option><option value="low">Low priority</option></select><button class="primary">＋ Add task</button></form><div class="task-list">${data.tasks.length?data.tasks.map(taskRow).join(""):`<div class="empty">No tasks yet. Add one small thing to get started.</div>`}</div></div>`;
@@ -115,12 +117,37 @@ async function sendChat(text) {
     addMessage("assistant",`I couldn't reach my live AI just now. ${e.message} You can still use the planning tools here, and we can try again once the connection is set up.`);
   } finally { if(send) send.disabled=false; }
 }
+function setVoiceStatus(message) {
+  const el=document.querySelector("#voice-status");
+  if(el) el.textContent=message;
+}
+function stopSpeaking() {
+  if("speechSynthesis" in window) speechSynthesis.cancel();
+  setVoiceStatus("Voice playback stopped.");
+}
 function speak(text) {
-  if(!data.settings.voice || !("speechSynthesis" in window)) return;
+  if(!data.settings.voice || !("speechSynthesis" in window)) {
+    setVoiceStatus("Spoken replies are unavailable or switched off in Settings.");
+    return;
+  }
+  const clean=String(text||"").trim();
+  if(!clean) return;
+  lastSpokenText=clean;
   speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(text); u.lang="en-GB"; u.rate=0.96;
-  const voices=speechSynthesis.getVoices(); const british=voices.find(v=>v.lang==="en-GB" && /male|daniel|george|ryan/i.test(v.name))||voices.find(v=>v.lang==="en-GB");
-  if(british) u.voice=british; speechSynthesis.speak(u);
+  const u=new SpeechSynthesisUtterance(clean);
+  u.lang="en-GB";
+  u.rate=0.94;
+  u.pitch=0.96;
+  const chooseVoice=()=>{
+    const voices=speechSynthesis.getVoices();
+    const british=voices.find(v=>/^en-GB/i.test(v.lang) && /male|daniel|george|ryan|oliver/i.test(v.name)) || voices.find(v=>/^en-GB/i.test(v.lang));
+    if(british) u.voice=british;
+    setVoiceStatus("Jimmy is speaking…");
+    u.onend=()=>setVoiceStatus("Jimmy's finished. Your turn.");
+    u.onerror=()=>setVoiceStatus("I couldn't play the voice. Try the Listen button again.");
+    speechSynthesis.speak(u);
+  };
+  chooseVoice();
 }
 function wirePage() {
   document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>{current=b.dataset.page;shell();}));
@@ -147,6 +174,11 @@ function wirePage() {
   document.querySelectorAll("[data-prompt]").forEach(b=>b.addEventListener("click",()=>sendChat(b.dataset.prompt)));
   document.querySelector("#clear-chat")?.addEventListener("click",()=>{if(confirm("Clear Jimmy conversation history on this device?")){data.chat=[];save();shell();}});
   document.querySelector("#mic-btn")?.addEventListener("click",startListening);
+  document.querySelector("#replay-btn")?.addEventListener("click",()=>{
+    const latest=[...data.chat].reverse().find(m=>m.role==="assistant");
+    if(latest) speak(latest.content); else setVoiceStatus("Jimmy hasn't replied yet.");
+  });
+  document.querySelector("#stop-voice-btn")?.addEventListener("click",stopSpeaking);
   document.querySelector("#profile-form")?.addEventListener("submit",e=>{e.preventDefault();data.profile.name=new FormData(e.target).get("name");save();shell();});
   document.querySelector("#voice-setting")?.addEventListener("change",e=>{data.settings.voice=e.target.checked;save();});
   document.querySelector("#export-data")?.addEventListener("click",()=>download("project-reclaim-backup.json",JSON.stringify(data,null,2),"application/json"));
@@ -155,14 +187,24 @@ function wirePage() {
 }
 function startListening() {
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){alert("Speech recognition isn't supported in this browser. You can still type to Jimmy.");return;}
-  if(listening)return;
-  const rec=new SR();rec.lang="en-GB";rec.interimResults=false;rec.maxAlternatives=1;listening=true;
+  if(!SR){setVoiceStatus("Voice input isn't supported in this browser. You can still type to Jimmy.");return;}
+  if(listening) { activeRecognition?.stop(); return; }
+  if("speechSynthesis" in window) speechSynthesis.cancel();
+  const rec=new SR();
+  activeRecognition=rec;
+  rec.lang="en-GB";rec.interimResults=false;rec.maxAlternatives=1;listening=true;
   const btn=document.querySelector("#mic-btn");if(btn)btn.classList.add("recording");
-  rec.onresult=e=>{const text=e.results[0][0].transcript;const input=document.querySelector("#chat-input");if(input)input.value=text;sendChat(text);};
-  rec.onerror=()=>{alert("I couldn't hear that. Please try again or type your message.");};
-  rec.onend=()=>{listening=false;document.querySelector("#mic-btn")?.classList.remove("recording");};
-  rec.start();
+  setVoiceStatus("Jimmy is listening… speak naturally, then pause.");
+  rec.onresult=e=>{
+    const spoken=e.results?.[0]?.[0]?.transcript||"";
+    if(spoken){setVoiceStatus(`I heard: “${spoken}”`);sendChat(spoken);}
+  };
+  rec.onerror=e=>{
+    const messages={"not-allowed":"Microphone permission is blocked. Allow it in your browser settings.","no-speech":"I didn't catch that. Tap the microphone and try again.","audio-capture":"I can't find a microphone on this device."};
+    setVoiceStatus(messages[e.error]||"I couldn't hear that. Try again or type your message.");
+  };
+  rec.onend=()=>{listening=false;activeRecognition=null;document.querySelector("#mic-btn")?.classList.remove("recording");};
+  try { rec.start(); } catch { listening=false;activeRecognition=null;btn?.classList.remove("recording");setVoiceStatus("The microphone couldn't start. Please try again."); }
 }
 function download(name,content,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click();URL.revokeObjectURL(a.href);}
 shell();
